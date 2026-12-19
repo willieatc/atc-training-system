@@ -1,1 +1,42 @@
+name: Supabase ATC Keepalive
+
+on:
+  schedule:
+    # 01:17, 09:17, 17:17 Asia/Taipei (UTC+8)
+    - cron: '17 1,9,17 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping-supabase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify required secrets
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLIC_KEY: ${{ secrets.SUPABASE_PUBLIC_KEY }}
+        run: |
+          test -n "$SUPABASE_URL" || { echo 'Missing SUPABASE_URL repository secret'; exit 1; }
+          test -n "$SUPABASE_PUBLIC_KEY" || { echo 'Missing SUPABASE_PUBLIC_KEY repository secret'; exit 1; }
+      - name: Read one Supabase row without changing data
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLIC_KEY: ${{ secrets.SUPABASE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          BASE="${SUPABASE_URL%/}"
+          STATUS=$(curl --silent --show-error --location --output /dev/null \
+            --write-out '%{http_code}' --max-time 30 --retry 2 --retry-delay 3 \
+            --header "apikey: ${SUPABASE_PUBLIC_KEY}" \
+            --header 'Accept: application/json' \
+            "${BASE}/rest/v1/atc_app_settings?select=id&limit=1")
+          echo "Supabase REST API HTTP status: ${STATUS}"
+          if [ "$STATUS" != '200' ] && [ "$STATUS" != '206' ]; then
+            echo 'Read-only request failed; check API key, URL, table access and RLS.'
+            exit 1
+          fi
+          echo 'Read-only Supabase request succeeded.'
 
